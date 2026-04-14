@@ -1,31 +1,46 @@
 import networkx as nx
-from scapy.all import traceroute
+from scapy.all import traceroute, conf
+from collections import defaultdict
+import socket
 
-alvos = ["8.8.8.8", "google.com"]
-data, unans = traceroute(alvos, maxttl=20, verbose=False)
+def obter_ip_local():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        meu_ip = s.getsockname()[0]
+        s.close()
+        return meu_ip
+    except Exception:
+        return "Minha_Maquina"
 
-print(data)
+ip_origem = obter_ip_local()
 
-
-'''
 network = nx.DiGraph()
+alvos = ["8.8.8.8", "1.1.1.1", "208.67.222.222"]
 
-network.add_edge("192.168.1.5", "192.168.1.1", weight=2.5)   # PC para Roteador Local
-network.add_edge("192.168.1.1", "200.15.10.1", weight=12.0)  # Roteador Local para ISP
-network.add_edge("200.15.10.1", "104.20.22.5", weight=35.8)  # ISP para Destino
+data, unans = traceroute(alvos, maxttl=15, timeout=2, verbose=False)
 
-network.add_edge("104.20.22.5", "200.15.10.1", weight=32.1)
-network.add_edge("200.15.10.1", "192.168.1.1", weight=14.5)
-network.add_edge("192.168.1.1", "192.168.1.5", weight=1.1)
+rotas = defaultdict(list)
 
-network.add_edge("192.168.1.1", "189.10.50.1", weight=20.0)  # Rota por outro ISP
-network.add_edge("189.10.50.1", "104.20.22.5", weight=15.0)  # ISP alternativo para Destino
+for snd, rcv in data:
+    ttl = snd.ttl
+    ip_roteador = rcv.src
+    destino_final = snd.dst
+    
+    rtt_ms = (rcv.time - snd.time) * 1000 
+    
+    rotas[destino_final].append((ttl, ip_roteador, rtt_ms))
 
-print("--- Teste de Acesso aos Dados ---")
-print(f"Nós alcançáveis a partir de 192.168.1.1: {list(network.successors('192.168.1.1'))}")
-#Nós alcançáveis a partir de 192.168.1.1: ['200.15.10.1', '192.168.1.5', '189.10.50.1']
+for destino, saltos in rotas.items():
+    saltos.sort(key=lambda x: x[0])
+    no_anterior = ip_origem
+    
+    for ttl, ip_atual, rtt_atual in saltos:
+        network.add_edge(no_anterior, ip_atual, weight=rtt_atual)
+        no_anterior = ip_atual
 
-tempo_ida = network['192.168.1.1']['200.15.10.1']['weight']
-print(f"Tempo do Roteador para o ISP 1: {tempo_ida} ms")
-#Tempo do Roteador para o ISP 1: 12.0 ms
-'''
+for origem, alvo, atributos in network.edges(data=True):
+    print(f"{origem} -> {alvo} | Tempo Total (RTT): {atributos['weight']:.2f} ms")
+
+print(f"\nTotal de Vértices (Nós) descobertos: {network.number_of_nodes()}")
+print(f"Total de Arestas (Conexões) criadas: {network.number_of_edges()}")
